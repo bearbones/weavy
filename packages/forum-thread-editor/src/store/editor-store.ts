@@ -136,10 +136,18 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
         );
         if (!otherUses) delete nextAssets[assetId];
       }
+      const nextPosts = Object.fromEntries(
+        Object.entries(state.project.posts).map(([postId, post]) => {
+          if (post.editedByUserId !== id) return [postId, post];
+          const { editedByUserId: _deleted, ...rest } = post;
+          return [postId, rest];
+        }),
+      );
       return {
         project: touch({
           ...state.project,
           users: nextUsers,
+          posts: nextPosts,
           assets: nextAssets,
         }),
         editingUserId:
