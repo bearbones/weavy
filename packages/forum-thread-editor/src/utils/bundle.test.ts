@@ -204,23 +204,31 @@ describe("bundle packProject / unpackProject", () => {
   it("imports a valid legacy v1 zip bundle cleanly", async () => {
     const zip = new JSZip();
     const imgBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    const posts = {
+      p1: {
+        id: "p1",
+        authorId: "u1",
+        body: "Hello",
+        timestamp: "2026-04-14T19:22:00.000Z",
+      },
+      p2: {
+        id: "p2",
+        authorId: "u1",
+        body: "[b]Read this first[/b]",
+        timestamp: "2026-04-14T19:23:00.000Z",
+      },
+    };
+    const thread = { id: "t1", title: "Legacy Thread", postIds: ["p2", "p1"] };
     zip.file("assets/a1.png", imgBytes);
     zip.file(
       "project.json",
       JSON.stringify({
         schemaVersion: 1,
         users: { u1: { id: "u1", name: "Eris", avatarAssetId: "a1" } },
-        posts: {
-          p1: {
-            id: "p1",
-            authorId: "u1",
-            body: "Hello",
-            timestamp: "2026-04-14T19:22:00.000Z",
-          },
-        },
+        posts,
         assets: { a1: { id: "a1", filename: "a1.png", mimeType: "image/png" } },
-        thread: { id: "t1", title: "Legacy Thread", postIds: ["p1"] },
-        updatedAt: "2026-04-14T19:22:00.000Z",
+        thread,
+        updatedAt: "2026-04-14T19:23:00.000Z",
       }),
     );
     const blob = await zip.generateAsync({ type: "blob" });
@@ -228,6 +236,8 @@ describe("bundle packProject / unpackProject", () => {
     expect(unpacked.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(unpacked.projectTitle).toBe("Legacy Thread");
     expect(unpacked.threadOrder).toEqual(["t1"]);
+    expect(unpacked.threads.t1).toEqual(thread);
+    expect(unpacked.posts).toEqual(posts);
     expect(unpacked.assets.a1?.dataUrl).toBe(
       bytesToDataUrl(imgBytes, "image/png"),
     );
