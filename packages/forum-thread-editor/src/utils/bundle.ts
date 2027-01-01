@@ -64,7 +64,7 @@ export async function packProject(project: ForumProject): Promise<Blob> {
 }
 
 export async function unpackProject(file: File): Promise<ForumProject> {
-  const zip = await JSZip.loadAsync(file);
+  const zip = await JSZip.loadAsync(file, { checkCRC32: true });
   const jsonEntry = zip.file(PROJECT_JSON_PATH);
   if (!jsonEntry) throw new Error(`Bundle missing ${PROJECT_JSON_PATH}`);
 
