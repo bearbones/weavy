@@ -73,8 +73,9 @@ author sees exactly what will survive export:
 Explicitly *not* supported: `[quote] [url] [img] [code]`. These don't cleanly
 round-trip to Unity TMP / Roblox rich text, so we keep the set conservative.
 
-The renderer HTML-escapes input first, then substitutes tags — this is what
-makes `dangerouslySetInnerHTML` safe. Color values and size values are
+The renderer HTML-escapes all literal text and emits only its own fixed tags —
+this is what makes `dangerouslySetInnerHTML` safe. A tag without a properly
+nested partner stays as literal text. Color values and size values are
 whitelisted.
 
 ### Bundle format (portability is the product)
