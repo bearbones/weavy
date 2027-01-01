@@ -199,26 +199,17 @@ describe("renderBBCode", () => {
     }
   });
 
-  it("handles long nested and unclosed inputs in linear time", () => {
-    const nested = "[b]".repeat(6000) + "x" + "[/b]".repeat(6000);
-    const t0 = performance.now();
-    const out1 = renderBBCode(nested);
-    const nestedMs = performance.now() - t0;
-    expect(out1).toBe("<strong>".repeat(6000) + "x" + "</strong>".repeat(6000));
-    expect(nestedMs).toBeLessThan(100);
-
-    const unclosed = "[b]".repeat(25000);
-    const t1 = performance.now();
-    const out2 = renderBBCode(unclosed);
-    const unclosedMs = performance.now() - t1;
-    expect(out2).toBe(unclosed);
-    expect(unclosedMs).toBeLessThan(100);
-
-    const crossed = "[b][i]".repeat(5000) + "[/u]".repeat(5000);
-    const t2 = performance.now();
-    const out3 = renderBBCode(crossed);
-    const crossedMs = performance.now() - t2;
-    expect(out3).toBe(crossed);
-    expect(crossedMs).toBeLessThan(100);
+  // The limit is far above the few milliseconds this takes, so a busy machine
+  // does not fail it, and far below the many seconds a quadratic parser needs.
+  it.each([
+    ["nested", "[b]".repeat(60000) + "x" + "[/b]".repeat(60000), "<strong>".repeat(60000) + "x" + "</strong>".repeat(60000)],
+    ["unclosed", "[b]".repeat(120000), "[b]".repeat(120000)],
+    ["crossed", "[b][i]".repeat(50000) + "[/u]".repeat(50000), "[b][i]".repeat(50000) + "[/u]".repeat(50000)],
+  ])("renders long %s input in linear time", (_name, source, expected) => {
+    const start = performance.now();
+    const html = renderBBCode(source);
+    const elapsed = performance.now() - start;
+    expect(html === expected).toBe(true);
+    expect(elapsed).toBeLessThan(2000);
   });
 });
