@@ -66,3 +66,22 @@ it("deletes the active thread and its posts while keeping other threads accessib
   expect(project.posts).toEqual(sampleProject.posts);
   expect(editingPostId).toBeNull();
 });
+
+it("moves a post without replacing its neighbor and preserves that order on deletion", () => {
+  const store = useEditorStore.getState();
+  store.loadProject(migrateProject<Asset>(structuredClone(sampleProject)));
+  store.setCurrentThreadId("t-ridge");
+
+  store.movePost("p-3", 0);
+  const moved = useEditorStore.getState().project;
+  expect(moved.threads["t-ridge"]?.postIds).toEqual(["p-3", "p-1", "p-2"]);
+  expect(moved.posts).toEqual(sampleProject.posts);
+
+  store.deletePost("p-1");
+  const { threads, posts } = useEditorStore.getState().project;
+  expect(threads["t-ridge"]?.postIds).toEqual(["p-3", "p-2"]);
+  expect(threads["t-welcome"]).toEqual(sampleProject.threads["t-welcome"]);
+  expect(posts["p-1"]).toBeUndefined();
+  expect(posts["p-3"]).toEqual(sampleProject.posts["p-3"]);
+  expect(posts["p-2"]).toEqual(sampleProject.posts["p-2"]);
+});
