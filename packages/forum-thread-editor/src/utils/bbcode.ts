@@ -32,72 +32,172 @@ function htmlEscape(s: string): string {
     .replace(/'/g, "&#39;");
 }
 
-function applySimpleTag(source: string, tag: string, html: string): string {
-  const open = `\\[${tag}\\]`;
-  const close = `\\[\\/${tag}\\]`;
-  const re = new RegExp(`${open}([\\s\\S]*?)${close}`, "gi");
-  let prev = source;
-  let next = source.replace(re, `<${html}>$1</${html}>`);
-  while (next !== prev) {
-    prev = next;
-    next = next.replace(re, `<${html}>$1</${html}>`);
-  }
-  return next;
+function escapeText(s: string): string {
+  return htmlEscape(s).replace(/\r\n|\r|\n/g, "<br>");
 }
 
-function applyColor(source: string): string {
-  const re = /\[color=([^\]]+)\]([\s\S]*?)\[\/color\]/gi;
-  let prev = source;
-  let next = source.replace(re, (_m, raw: string, inner: string) => {
-    const value = raw.trim();
+interface OpenFrame {
+  tag: string;
+  openHtml: string;
+  closeHtml: string;
+  outIndex: number;
+}
+
+type ParsedTag =
+  | { kind: "open"; tag: string; openHtml: string; closeHtml: string }
+  | { kind: "close"; tag: string };
+
+function parseTag(inner: string): ParsedTag | null {
+  if (inner.length === 0) return null;
+
+  if (inner.charCodeAt(0) === 47 /* '/' */) {
+    const tag = inner.slice(1).toLowerCase();
+    if (
+      tag === "size" ||
+      tag === "color" ||
+      Object.prototype.hasOwnProperty.call(SIMPLE_TAGS, tag)
+    ) {
+      return { kind: "close", tag };
+    }
+    return null;
+  }
+
+  const eqIdx = inner.indexOf("=");
+  if (eqIdx === -1) {
+    const tag = inner.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(SIMPLE_TAGS, tag)) {
+      const html = SIMPLE_TAGS[tag]!;
+      return {
+        kind: "open",
+        tag,
+        openHtml: `<${html}>`,
+        closeHtml: `</${html}>`,
+      };
+    }
+    return null;
+  }
+
+  const tag = inner.slice(0, eqIdx).toLowerCase();
+  const rawValue = inner.slice(eqIdx + 1);
+  if (rawValue.length === 0) return null;
+
+  if (tag === "size") {
+    if (rawValue.length === 1 && rawValue >= "1" && rawValue <= "7") {
+      return {
+        kind: "open",
+        tag: "size",
+        openHtml: `<span class="bb-size-${rawValue}">`,
+        closeHtml: "</span>",
+      };
+    }
+    return null;
+  }
+
+  if (tag === "color") {
+    const value = rawValue.trim();
     if (COLOR_HEX_RE.test(value) || COLOR_NAME_RE.test(value.toLowerCase())) {
       const safe = value.toLowerCase();
-      return `<span style="color:${safe}">${inner}</span>`;
+      return {
+        kind: "open",
+        tag: "color",
+        openHtml: `<span style="color:${safe}">`,
+        closeHtml: "</span>",
+      };
     }
-    return inner;
-  });
-  while (next !== prev) {
-    prev = next;
-    next = next.replace(re, (_m, raw: string, inner: string) => {
-      const value = raw.trim();
-      if (COLOR_HEX_RE.test(value) || COLOR_NAME_RE.test(value.toLowerCase())) {
-        return `<span style="color:${value.toLowerCase()}">${inner}</span>`;
-      }
-      return inner;
-    });
+    // Invalid [color=...] drops its tags when paired with [/color], keeping inner text.
+    return { kind: "open", tag: "color", openHtml: "", closeHtml: "" };
   }
-  return next;
-}
 
-function applySize(source: string): string {
-  const re = /\[size=([1-7])\]([\s\S]*?)\[\/size\]/gi;
-  let prev = source;
-  let next = source.replace(
-    re,
-    (_m, n: string, inner: string) => `<span class="bb-size-${n}">${inner}</span>`,
-  );
-  while (next !== prev) {
-    prev = next;
-    next = next.replace(
-      re,
-      (_m, n: string, inner: string) => `<span class="bb-size-${n}">${inner}</span>`,
-    );
-  }
-  return next;
+  return null;
 }
 
 export function renderBBCode(source: string): string {
   if (!source) return "";
-  let out = htmlEscape(source);
 
-  for (const [tag, html] of Object.entries(SIMPLE_TAGS)) {
-    out = applySimpleTag(out, tag, html);
+  const out: string[] = [];
+  const stack: OpenFrame[] = [];
+  const openCount = new Map<string, number>();
+
+  let cursor = 0;
+  let textStart = 0;
+
+  const flushText = (end: number) => {
+    if (end > textStart) {
+      out.push(escapeText(source.slice(textStart, end)));
+    }
+  };
+
+  while (cursor < source.length) {
+    const openBracket = source.indexOf("[", cursor);
+    if (openBracket === -1) break;
+
+    let closeBracket = -1;
+    let nextCursor = source.length;
+    for (let j = openBracket + 1; j < source.length; j++) {
+      const ch = source.charCodeAt(j);
+      if (ch === 93 /* ']' */) {
+        closeBracket = j;
+        nextCursor = j + 1;
+        break;
+      }
+      if (ch === 91 /* '[' */) {
+        nextCursor = j;
+        break;
+      }
+      if (ch === 10 /* '\n' */ || ch === 13 /* '\r' */) {
+        nextCursor = j + 1;
+        break;
+      }
+    }
+
+    if (closeBracket === -1) {
+      cursor = nextCursor;
+      continue;
+    }
+
+    const parsed = parseTag(source.slice(openBracket + 1, closeBracket));
+    if (!parsed) {
+      cursor = nextCursor;
+      continue;
+    }
+
+    flushText(openBracket);
+    const rawTag = source.slice(openBracket, closeBracket + 1);
+
+    if (parsed.kind === "open") {
+      const outIndex = out.length;
+      out.push(escapeText(rawTag));
+      stack.push({
+        tag: parsed.tag,
+        openHtml: parsed.openHtml,
+        closeHtml: parsed.closeHtml,
+        outIndex,
+      });
+      openCount.set(parsed.tag, (openCount.get(parsed.tag) ?? 0) + 1);
+    } else {
+      const count = openCount.get(parsed.tag) ?? 0;
+      if (count > 0) {
+        while (stack.length > 0) {
+          const frame = stack.pop()!;
+          openCount.set(frame.tag, (openCount.get(frame.tag) ?? 1) - 1);
+          if (frame.tag === parsed.tag) {
+            out[frame.outIndex] = frame.openHtml;
+            if (frame.closeHtml) out.push(frame.closeHtml);
+            break;
+          }
+          // Intermediate unclosed frames stay as their literal escaped open tag in `out`.
+        }
+      } else {
+        out.push(escapeText(rawTag));
+      }
+    }
+
+    cursor = closeBracket + 1;
+    textStart = cursor;
   }
-  out = applySize(out);
-  out = applyColor(out);
 
-  out = out.replace(/\r\n|\r|\n/g, "<br>");
-  return out;
+  flushText(source.length);
+  return out.join("");
 }
 
 export const PORTABLE_TAG_NAMES = [
