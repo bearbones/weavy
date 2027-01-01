@@ -47,3 +47,22 @@ it("keeps a shared avatar until the last user referencing it is deleted", () => 
   store.deleteUser("b");
   expect(useEditorStore.getState().project.assets.badge).toBeUndefined();
 });
+
+it("deletes the active thread and its posts while keeping other threads accessible", () => {
+  const store = useEditorStore.getState();
+  store.loadProject(migrateProject<Asset>(structuredClone(sampleProject)));
+  const draft = store.createThread("Draft");
+  const authorId = "u-eris";
+  store.createPost({ authorId, body: "First draft" });
+  const reply = store.createPost({ authorId, body: "Correction" });
+  store.setEditingPostId(reply);
+
+  store.deleteThread(draft);
+
+  const { project, currentThreadId, editingPostId } = useEditorStore.getState();
+  expect(project.threadOrder).toEqual(sampleProject.threadOrder);
+  expect(project.threadOrder).toContain(currentThreadId);
+  expect(project.threads).toEqual(sampleProject.threads);
+  expect(project.posts).toEqual(sampleProject.posts);
+  expect(editingPostId).toBeNull();
+});
